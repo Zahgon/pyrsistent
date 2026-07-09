@@ -44,7 +44,6 @@ def freeze(o, strict=True):
         curried_freeze = lambda x: freeze(x, strict)
         return tuple(map(curried_freeze, o))
     if typ is set:
-        # impossible to have anything that needs freezing inside a set or pset
         return pset(o)
     return o
 
@@ -81,7 +80,6 @@ def thaw(o, strict=True):
         curried_thaw = lambda x: thaw(x, strict)
         return tuple(map(curried_thaw, o))
     if isinstance(o, PSet):
-        # impossible to thaw inside psets or sets
         return set(o)
     return o
 
@@ -94,8 +92,5 @@ def mutant(fn):
     All arguments to the decorated function will be frozen so that they are guaranteed not to change.
     The return value is also frozen.
     """
-    @wraps(fn)
-    def inner_f(*args, **kwargs):
-        return freeze(fn(*[freeze(e) for e in args], **dict(freeze(item) for item in kwargs.items())))
 
     return inner_f

@@ -11,27 +11,6 @@ def _add_to_counters(counters, element):
 
 
 class PBag(Generic[T_co]):
-    """
-    A persistent bag/multiset type.
-
-    Requires elements to be hashable, and allows duplicates, but has no
-    ordering. Bags are hashable.
-
-    Do not instantiate directly, instead use the factory functions :py:func:`b`
-    or :py:func:`pbag` to create an instance.
-
-    Some examples:
-
-    >>> s = pbag([1, 2, 3, 1])
-    >>> s2 = s.add(4)
-    >>> s3 = s2.remove(1)
-    >>> s
-    pbag([1, 1, 2, 3])
-    >>> s2
-    pbag([1, 1, 2, 3, 4])
-    >>> s3
-    pbag([1, 2, 3, 4])
-    """
 
     __slots__ = ('_counts', '__weakref__')
 
@@ -53,17 +32,7 @@ class PBag(Generic[T_co]):
         return PBag(_add_to_counters(self._counts, element))
 
     def update(self, iterable):
-        """
-        Update bag with all elements in iterable.
-
-        >>> s = pbag([1])
-        >>> s.update([1, 2])
-        pbag([1, 1, 2])
-        """
-        if iterable:
-            return PBag(reduce(_add_to_counters, iterable, self._counts))
-
-        return self
+        pass
 
     def remove(self, element):
         """
@@ -154,7 +123,6 @@ class PBag(Generic[T_co]):
     __gt__ = __lt__
     __ge__ = __lt__
 
-    # Multiset-style operations similar to collections.Counter
 
     def __add__(self, other):
         """

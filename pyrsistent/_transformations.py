@@ -15,8 +15,7 @@ def inc(x):
 
 
 def dec(x):
-    """ Subtract one from the current value """
-    return x - 1
+    pass
 
 
 def discard(evolver, key):
@@ -27,7 +26,6 @@ def discard(evolver, key):
         pass
 
 
-# Matchers
 def rex(expr):
     """ Regular expression matcher to use together with transform functions """
     r = re.compile(expr)
@@ -39,7 +37,6 @@ def ny(_):
     return True
 
 
-# Support functions
 def _chunks(l, n):
     for i in range(0, len(l), n):
         yield l[i:i + n]
@@ -64,7 +61,6 @@ def _items(structure):
     try:
         return structure.items()
     except AttributeError:
-        # Support wider range of structures by adding a transform_items() or similar?
         return list(enumerate(structure))
 
 
@@ -81,23 +77,16 @@ def _get(structure, key, default):
 
 def _get_keys_and_values(structure, key_spec):
     if callable(key_spec):
-        # Support predicates as callable objects in the path
         arity = _get_arity(key_spec)
         if arity == 1:
-            # Unary predicates are called with the "key" of the path
-            # - eg a key in a mapping, an index in a sequence.
             return [(k, v) for k, v in _items(structure) if key_spec(k)]
         elif arity == 2:
-            # Binary predicates are called with the key and the corresponding
-            # value.
             return [(k, v) for k, v in _items(structure) if key_spec(k, v)]
         else:
-            # Other arities are an error.
             raise ValueError(
                 "callable in transform path must take 1 or 2 arguments"
             )
 
-    # Non-callables are used as-is as a key.
     return [(key_spec, _get(structure, key_spec, _EMPTY_SENTINEL))]
 
 
@@ -120,7 +109,6 @@ def _update_structure(structure, kvs, path, command):
     from pyrsistent._pmap import pmap
     e = structure.evolver()
     if not path and command is discard:
-        # Do this in reverse to avoid index problems with vectors. See #92.
         for k, v in reversed(kvs):
             discard(e, k)
     else:
@@ -128,11 +116,8 @@ def _update_structure(structure, kvs, path, command):
             is_empty = False
             if v is _EMPTY_SENTINEL:
                 if command is discard:
-                    # If nothing there when discarding just move on, do not introduce new nodes
                     continue
 
-                # Allow expansion of structure but make sure to cover the case
-                # when an empty pmap is added as leaf node. See #154.
                 is_empty = True
                 v = pmap()
 

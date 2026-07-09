@@ -7,10 +7,6 @@ T_co = TypeVar('T_co', covariant=True)
 
 
 class _PListBuilder(object):
-    """
-    Helper class to allow construction of a list without
-    having to reverse it in the end.
-    """
     __slots__ = ('_head', '_tail')
 
     def __init__(self):
@@ -40,14 +36,10 @@ class _PListBuilder(object):
 class _PListBase(object):
     __slots__ = ('__weakref__',)
 
-    # Selected implementations can be taken straight from the Sequence
-    # class, other are less suitable. Especially those that work with
-    # index lookups.
     count = Sequence.count
     index = Sequence.index
 
     def __reduce__(self):
-        # Pickling support
         return plist, (list(self),)
 
     def __len__(self):
@@ -74,19 +66,7 @@ class _PListBase(object):
         return PList(elem, self)
 
     def mcons(self, iterable):
-        """
-        Return a new list with all elements of iterable repeatedly cons:ed to the current list.
-        NB! The elements will be inserted in the reverse order of the iterable.
-        Runs in O(len(iterable)).
-
-        >>> plist([1, 2]).mcons([3, 4])
-        plist([4, 3, 1, 2])
-        """
-        head = self
-        for elem in iterable:
-            head = head.cons(elem)
-
-        return head
+        pass
 
     def reverse(self):
         """
@@ -126,7 +106,6 @@ class _PListBase(object):
             i += 1
 
         if not right_list:
-            # Just a small optimization in the cases where no split occurred
             return self, _EMPTY_PLIST
 
         return lb.build(), right_list
@@ -163,21 +142,17 @@ class _PListBase(object):
         return not self_head and not other_head
 
     def __getitem__(self, index):
-        # Don't use this this data structure if you plan to do a lot of indexing, it is
-        # very inefficient! Use a PVector instead!
 
         if isinstance(index, slice):
             if index.start is not None and index.stop is None and (index.step is None or index.step == 1):
                 return self._drop(index.start)
 
-            # Take the easy way out for all other slicing cases, not much structural reuse possible anyway
             return plist(tuple(self)[index])
 
         if not isinstance(index, Integral):
             raise TypeError("'%s' object cannot be interpreted as an index" % type(index).__name__)
 
         if index < 0:
-            # NB: O(n)!
             index += len(self)
 
         try:
@@ -185,16 +160,6 @@ class _PListBase(object):
         except AttributeError as e:
             raise IndexError("PList index out of range") from e
 
-    def _drop(self, count):
-        if count < 0:
-            raise IndexError("PList index out of range")
-
-        head = self
-        while count > 0:
-            head = head.rest
-            count -= 1
-
-        return head
 
     def __hash__(self):
         return hash(tuple(self))
@@ -223,32 +188,6 @@ class _PListBase(object):
 
 
 class PList(Generic[T_co], _PListBase):
-    """
-    Classical Lisp style singly linked list. Adding elements to the head using cons is O(1).
-    Element access is O(k) where k is the position of the element in the list. Taking the
-    length of the list is O(n).
-
-    Fully supports the Sequence and Hashable protocols including indexing and slicing but
-    if you need fast random access go for the PVector instead.
-
-    Do not instantiate directly, instead use the factory functions :py:func:`l` or :py:func:`plist` to
-    create an instance.
-
-    Some examples:
-
-    >>> x = plist([1, 2])
-    >>> y = x.cons(3)
-    >>> x
-    plist([1, 2])
-    >>> y
-    plist([3, 1, 2])
-    >>> y.first
-    3
-    >>> y.rest == x
-    True
-    >>> y[:2]
-    plist([3, 1])
-    """
     __slots__ = ('first', 'rest')
 
     def __new__(cls, first, rest):
@@ -277,9 +216,6 @@ class _EmptyPList(_PListBase):
     def first(self):
         raise AttributeError("Empty PList has no first")
 
-    @property
-    def rest(self):
-        return self
 
 
 Sequence.register(_EmptyPList)

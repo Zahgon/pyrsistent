@@ -54,7 +54,6 @@ def is_type_cls(type_cls, field_type):
 
 
 def is_field_ignore_extra_complaint(type_cls, field, ignore_extra):
-    # ignore_extra param has default False value, for speed purpose no need to propagate False
     if not ignore_extra:
         return False
 
@@ -78,7 +77,6 @@ class _PField(object):
 
     @property
     def factory(self):
-        # If no factory is specified and the type is another CheckedType use the factory method of that CheckedType
         if self._factory is PFIELD_NO_FACTORY and len(self.type) == 1:
             typ = get_type(tuple(self.type)[0])
             if issubclass(typ, CheckedType):
@@ -106,15 +104,7 @@ def field(type=PFIELD_NO_TYPE, invariant=PFIELD_NO_INVARIANT, initial=PFIELD_NO_
     :param serializer: function that returns a serialized version of the field
     """
 
-    # NB: We have to check this predicate separately from the predicates in
-    # `maybe_parse_user_type` et al. because this one is related to supporting
-    # the argspec for `field`, while those are related to supporting the valid
-    # ways to specify types.
 
-    # Multiple types must be passed in one of the following containers. Note
-    # that a type that is a subclass of one of these containers, like a
-    # `collections.namedtuple`, will work as expected, since we check
-    # `isinstance` and not `issubclass`.
     if isinstance(type, (list, set, tuple)):
         types = set(maybe_parse_many_user_types(type))
     else:
@@ -150,15 +140,6 @@ def _check_field_parameters(field):
 
 
 class PTypeError(TypeError):
-    """
-    Raised when trying to assign a value with a type that doesn't match the declared type.
-
-    Attributes:
-    source_class -- The class of the record
-    field -- Field name
-    expected_types  -- Types allowed for the field
-    actual_type -- The non matching type
-    """
     def __init__(self, source_class, field, expected_types, actual_type, *args, **kwargs):
         super(PTypeError, self).__init__(*args, **kwargs)
         self.source_class = source_class
@@ -172,13 +153,10 @@ SEQ_FIELD_TYPE_SUFFIXES = {
     CheckedPSet: "PSet",
 }
 
-# Global dictionary to hold auto-generated field types: used for unpickling
 _seq_field_types = {}
 
 def _restore_seq_field_pickle(checked_class, item_type, data):
-    """Unpickling function for auto-generated PVec/PSet field types."""
-    type_ = _seq_field_types[checked_class, item_type]
-    return _restore_pickle(type_, data)
+    pass
 
 def _types_to_names(types):
     """Convert a tuple of types to a human-readable string."""
@@ -275,13 +253,10 @@ def pvector_field(item_type, optional=False, initial=(),
 _valid = lambda item: (True, "")
 
 
-# Global dictionary to hold auto-generated field types: used for unpickling
 _pmap_field_types = {}
 
 def _restore_pmap_field_pickle(key_type, value_type, data):
-    """Unpickling function for auto-generated PMap field types."""
-    type_ = _pmap_field_types[key_type, value_type]
-    return _restore_pickle(type_, data)
+    pass
 
 def _make_pmap_field_type(key_type, value_type):
     """Create a subclass of CheckedPMap with the given key and value types."""

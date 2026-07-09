@@ -14,9 +14,6 @@ VT_co = TypeVar('VT_co', covariant=True)
 
 
 class CheckedType(object):
-    """
-    Marker class to enable creation and serialization of checked object graphs.
-    """
     __slots__ = ()
 
     @classmethod
@@ -34,14 +31,6 @@ def _restore_pickle(cls, data):
 
 
 class InvariantException(Exception):
-    """
-    Exception raised from a :py:class:`CheckedType` when invariant tests fail or when a mandatory
-    field is missing.
-
-    Contains two fields of interest:
-    invariant_errors, a tuple of error data for the failing invariants
-    missing_fields, a tuple of strings specifying the missing names
-    """
 
     def __init__(self, error_codes=(), missing_fields=(), *args, **kwargs):
         self.invariant_errors = tuple(e() if callable(e) else e for e in error_codes)
@@ -87,29 +76,18 @@ def maybe_parse_user_type(t):
     elif is_type and not is_iterable:
         return [t]
     elif is_iterable:
-        # Recur to validate contained types as well.
         ts = t
         return tuple(e for t in ts for e in maybe_parse_user_type(t))
     else:
-        # If this raises because `t` cannot be formatted, so be it.
         raise TypeError(
             'Type specifications must be types or strings. Input: {}'.format(t)
         )
 
 
 def maybe_parse_many_user_types(ts):
-    # Just a different name to communicate that you're parsing multiple user
-    # inputs. `maybe_parse_user_type` handles the iterable case anyway.
     return maybe_parse_user_type(ts)
 
 
-def _store_types(dct, bases, destination_name, source_name):
-    maybe_types = maybe_parse_many_user_types([
-        d[source_name]
-        for d in ([dct] + [b.__dict__ for b in bases]) if source_name in d
-    ])
-
-    dct[destination_name] = maybe_types
 
 
 def _merge_invariant_results(result):
@@ -124,15 +102,6 @@ def _merge_invariant_results(result):
 
 
 def wrap_invariant(invariant):
-    # Invariant functions may return the outcome of several tests
-    # In those cases the results have to be merged before being passed
-    # back to the client.
-    def f(*args, **kwargs):
-        result = invariant(*args, **kwargs)
-        if isinstance(result[0], bool):
-            return result
-
-        return _merge_invariant_results(result)
 
     return f
 
@@ -153,7 +122,6 @@ def _all_dicts(bases, seen=None):
 
 
 def store_invariants(dct, bases, destination_name, source_name):
-    # Invariants are inherited
     invariants = []
     for ns in [dct] + list(_all_dicts(bases)):
         try:
@@ -172,10 +140,6 @@ class _CheckedTypeMeta(ABCMeta):
         _store_types(dct, bases, '_checked_types', '__type__')
         store_invariants(dct, bases, '_checked_invariants', '__invariant__')
 
-        def default_serializer(self, _, value):
-            if isinstance(value, CheckedType):
-                return value.serialize()
-            return value
 
         dct.setdefault('__serializer__', default_serializer)
 
@@ -194,28 +158,10 @@ class CheckedTypeError(TypeError):
 
 
 class CheckedKeyTypeError(CheckedTypeError):
-    """
-    Raised when trying to set a value using a key with a type that doesn't match the declared type.
-
-    Attributes:
-    source_class -- The class of the collection
-    expected_types  -- Allowed types
-    actual_type -- The non matching type
-    actual_value -- Value of the variable with the non matching type
-    """
     pass
 
 
 class CheckedValueTypeError(CheckedTypeError):
-    """
-    Raised when trying to set a value using a key with a type that doesn't match the declared type.
-
-    Attributes:
-    source_class -- The class of the collection
-    expected_types  -- Allowed types
-    actual_type -- The non matching type
-    actual_value -- Value of the variable with the non matching type
-    """
     pass
 
 
@@ -261,32 +207,8 @@ def optional(*typs):
     return tuple(typs) + (type(None),)
 
 
-def _checked_type_create(cls, source_data, _factory_fields=None, ignore_extra=False):
-    if isinstance(source_data, cls):
-        return source_data
-
-    # Recursively apply create methods of checked types if the types of the supplied data
-    # does not match any of the valid types.
-    types = get_types(cls._checked_types)
-    checked_type = next((t for t in types if issubclass(t, CheckedType)), None)
-    if checked_type:
-        return cls([checked_type.create(data, ignore_extra=ignore_extra)
-                    if not any(isinstance(data, t) for t in types) else data
-                    for data in source_data])
-
-    return cls(source_data)
 
 class CheckedPVector(Generic[T_co], PythonPVector, CheckedType, metaclass=_CheckedTypeMeta):
-    """
-    A CheckedPVector is a PVector which allows specifying type and invariant checks.
-
-    >>> class Positives(CheckedPVector):
-    ...     __type__ = (int, float)
-    ...     __invariant__ = lambda n: (n >= 0, 'Negative')
-    ...
-    >>> Positives([1, 2, 3])
-    Positives([1, 2, 3])
-    """
 
     __slots__ = ()
 
@@ -296,8 +218,6 @@ class CheckedPVector(Generic[T_co], PythonPVector, CheckedType, metaclass=_Check
 
         return CheckedPVector.Evolver(cls, python_pvector()).extend(initial).persistent()
 
-    def set(self, key, value):
-        return self.evolver().set(key, value).persistent()
 
     def append(self, val):
         return self.evolver().append(val).persistent()
@@ -312,7 +232,6 @@ class CheckedPVector(Generic[T_co], PythonPVector, CheckedType, metaclass=_Check
         return list(serializer(format, v) for v in self)
 
     def __reduce__(self):
-        # Pickling support
         return _restore_pickle, (self.__class__, list(self),)
 
     class Evolver(PythonPVector.Evolver):
@@ -363,16 +282,6 @@ class CheckedPVector(Generic[T_co], PythonPVector, CheckedType, metaclass=_Check
 
 
 class CheckedPSet(PSet[T_co], CheckedType, metaclass=_CheckedTypeMeta):
-    """
-    A CheckedPSet is a PSet which allows specifying type and invariant checks.
-
-    >>> class Positives(CheckedPSet):
-    ...     __type__ = (int, float)
-    ...     __invariant__ = lambda n: (n >= 0, 'Negative')
-    ...
-    >>> Positives([1, 2, 3])
-    Positives([1, 2, 3])
-    """
 
     __slots__ = ()
 
@@ -399,7 +308,6 @@ class CheckedPSet(PSet[T_co], CheckedType, metaclass=_CheckedTypeMeta):
     create = classmethod(_checked_type_create)
 
     def __reduce__(self):
-        # Pickling support
         return _restore_pickle, (self.__class__, list(self),)
 
     def evolver(self):
@@ -439,16 +347,6 @@ class _CheckedMapTypeMeta(type):
         _store_types(dct, bases, '_checked_value_types', '__value_type__')
         store_invariants(dct, bases, '_checked_invariants', '__invariant__')
 
-        def default_serializer(self, _, key, value):
-            sk = key
-            if isinstance(key, CheckedType):
-                sk = key.serialize()
-
-            sv = value
-            if isinstance(value, CheckedType):
-                sv = value.serialize()
-
-            return sk, sv
 
         dct.setdefault('__serializer__', default_serializer)
 
@@ -456,22 +354,10 @@ class _CheckedMapTypeMeta(type):
 
         return super(_CheckedMapTypeMeta, mcs).__new__(mcs, name, bases, dct)
 
-# Marker object
 _UNDEFINED_CHECKED_PMAP_SIZE = object()
 
 
 class CheckedPMap(PMap[KT, VT_co], CheckedType, metaclass=_CheckedMapTypeMeta):
-    """
-    A CheckedPMap is a PMap which allows specifying type and invariant checks.
-
-    >>> class IntToFloatMap(CheckedPMap):
-    ...     __key_type__ = int
-    ...     __value_type__ = float
-    ...     __invariant__ = lambda k, v: (int(v) == k, 'Invalid mapping')
-    ...
-    >>> IntToFloatMap({1: 1.5, 2: 2.25})
-    IntToFloatMap({1: 1.5, 2: 2.25})
-    """
 
     __slots__ = ()
 
@@ -502,8 +388,6 @@ class CheckedPMap(PMap[KT, VT_co], CheckedType, metaclass=_CheckedMapTypeMeta):
         if isinstance(source_data, cls):
             return source_data
 
-        # Recursively apply create methods of checked types if the types of the supplied data
-        # does not match any of the valid types.
         key_types = get_types(cls._checked_key_types)
         checked_key_type = next((t for t in key_types if issubclass(t, CheckedType)), None)
         value_types = get_types(cls._checked_value_types)
@@ -517,7 +401,6 @@ class CheckedPMap(PMap[KT, VT_co], CheckedType, metaclass=_CheckedMapTypeMeta):
         return cls(source_data)
 
     def __reduce__(self):
-        # Pickling support
         return _restore_pickle, (self.__class__, dict(self),)
 
     class Evolver(PMap._Evolver):
@@ -528,14 +411,6 @@ class CheckedPMap(PMap[KT, VT_co], CheckedType, metaclass=_CheckedMapTypeMeta):
             self._destination_class = destination_class
             self._invariant_errors = []
 
-        def set(self, key, value):
-            _check_types([key], self._destination_class._checked_key_types, self._destination_class, CheckedKeyTypeError)
-            _check_types([value], self._destination_class._checked_value_types, self._destination_class)
-            self._invariant_errors.extend(data for valid, data in (invariant(key, value)
-                                                                   for invariant in self._destination_class._checked_invariants)
-                                          if not valid)
-
-            return super(CheckedPMap.Evolver, self).set(key, value)
 
         def persistent(self):
             if self._invariant_errors:

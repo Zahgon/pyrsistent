@@ -17,8 +17,6 @@ BIT_MASK = BRANCH_FACTOR - 1
 SHIFT = _bitcount(BIT_MASK)
 
 
-def compare_pvector(v, other, operator):
-    return operator(v.tolist(), other.tolist() if isinstance(other, PVector) else other)
 
 
 def _index_or_slice(index, stop):
@@ -29,9 +27,6 @@ def _index_or_slice(index, stop):
 
 
 class PythonPVector(object):
-    """
-    Support structure for PVector that implements structural sharing for vectors using a trie.
-    """
     __slots__ = ('_count', '_shift', '_root', '_tail', '_tail_offset', '__weakref__')
 
     def __new__(cls, count, shift, root, tail):
@@ -41,7 +36,6 @@ class PythonPVector(object):
         self._root = root
         self._tail = tail
 
-        # Derived attribute stored for performance
         self._tail_offset = self._count - len(self._tail)
         return self
 
@@ -50,13 +44,9 @@ class PythonPVector(object):
 
     def __getitem__(self, index):
         if isinstance(index, slice):
-            # There are more conditions than the below where it would be OK to
-            # return ourselves, implement those...
             if index.start is None and index.stop is None and index.step is None:
                 return self
 
-            # This is a bit nasty realizing the whole structure as a list before
-            # slicing it but it is the fastest way I've found to date, and it's easy :-)
             return _EMPTY_PVECTOR.extend(self.tolist()[index])
 
         if index < 0:
@@ -74,8 +64,6 @@ class PythonPVector(object):
         return self.__repr__()
 
     def __iter__(self):
-        # This is kind of lazy and will produce some memory overhead but it is the fasted method
-        # by far of those tried since it uses the speed of the built in python list directly.
         return iter(self.tolist())
 
     def __ne__(self, other):
@@ -125,31 +113,17 @@ class PythonPVector(object):
         return the_list
 
     def _totuple(self):
-        """
-        Returns the content as a python tuple.
-        """
-        return tuple(self.tolist())
+        pass
 
     def __hash__(self):
-        # Taking the easy way out again...
         return hash(self._totuple())
 
     def transform(self, *transformations):
         return transform(self, transformations)
 
     def __reduce__(self):
-        # Pickling support
         return pvector, (self.tolist(),)
 
-    def mset(self, *args):
-        if len(args) % 2:
-            raise TypeError("mset expected an even number of arguments")
-
-        evolver = self.evolver()
-        for i in range(0, len(args), 2):
-            evolver[args[i]] = args[i+1]
-
-        return evolver.persistent()
 
     class Evolver(object):
         __slots__ = ('_count', '_shift', '_root', '_tail', '_tail_offset', '_dirty_nodes',
@@ -189,9 +163,6 @@ class PythonPVector(object):
             self._extra_tail.extend(iterable)
             return self
 
-        def set(self, index, val):
-            self[index] = val
-            return self
 
         def __setitem__(self, index, val):
             if not isinstance(index, Integral):
@@ -219,21 +190,6 @@ class PythonPVector(object):
             else:
                 raise IndexError("Index out of range: %s" % (index,))
 
-        def _do_set(self, level, node, i, val):
-            if id(node) in self._dirty_nodes:
-                ret = node
-            else:
-                ret = list(node)
-                self._dirty_nodes[id(ret)] = True
-
-            if level == 0:
-                ret[i & BIT_MASK] = val
-                self._cached_leafs[i >> SHIFT] = ret
-            else:
-                sub_index = (i >> level) & BIT_MASK  # >>>
-                ret[sub_index] = self._do_set(level - SHIFT, node[sub_index], i, val)
-
-            return ret
 
         def delete(self, index):
             del self[index]
@@ -241,7 +197,6 @@ class PythonPVector(object):
 
         def __delitem__(self, key):
             if self._orig_pvector:
-                # All structural sharing bets are off, base evolver on _extra_tail only
                 l = PythonPVector(self._count, self._shift, self._root, self._tail).tolist()
                 l.extend(self._extra_tail)
                 self._reset(_EMPTY_PVECTOR)
@@ -266,58 +221,12 @@ class PythonPVector(object):
     def evolver(self):
         return PythonPVector.Evolver(self)
 
-    def set(self, i, val):
-        # This method could be implemented by a call to mset() but doing so would cause
-        # a ~5 X performance penalty on PyPy (considered the primary platform for this implementation
-        #  of PVector) so we're keeping this implementation for now.
 
-        if not isinstance(i, Integral):
-            raise TypeError("'%s' object cannot be interpreted as an index" % type(i).__name__)
 
-        if i < 0:
-            i += self._count
-
-        if 0 <= i < self._count:
-            if i >= self._tail_offset:
-                new_tail = list(self._tail)
-                new_tail[i & BIT_MASK] = val
-                return PythonPVector(self._count, self._shift, self._root, new_tail)
-
-            return PythonPVector(self._count, self._shift, self._do_set(self._shift, self._root, i, val), self._tail)
-
-        if i == self._count:
-            return self.append(val)
-
-        raise IndexError("Index out of range: %s" % (i,))
-
-    def _do_set(self, level, node, i, val):
-        ret = list(node)
-        if level == 0:
-            ret[i & BIT_MASK] = val
-        else:
-            sub_index = (i >> level) & BIT_MASK  # >>>
-            ret[sub_index] = self._do_set(level - SHIFT, node[sub_index], i, val)
-
-        return ret
-
-    @staticmethod
-    def _node_for(pvector_like, i):
-        if 0 <= i < pvector_like._count:
-            if i >= pvector_like._tail_offset:
-                return pvector_like._tail
-
-            node = pvector_like._root
-            for level in range(pvector_like._shift, 0, -SHIFT):
-                node = node[(i >> level) & BIT_MASK]  # >>>
-
-            return node
-
-        raise IndexError("Index out of range: %s" % (i,))
 
     def _create_new_root(self):
         new_shift = self._shift
 
-        # Overflow root?
         if (self._count >> SHIFT) > (1 << self._shift): # >>>
             new_root = [self._root, self._new_path(self._shift, self._tail)]
             new_shift += SHIFT
@@ -332,7 +241,6 @@ class PythonPVector(object):
             new_tail.append(val)
             return PythonPVector(self._count + 1, self._shift, self._root, new_tail)
 
-        # Full tail, push into tree
         new_root, new_shift = self._create_new_root()
         return PythonPVector(self._count + 1, new_shift, new_root, [val])
 
@@ -365,8 +273,6 @@ class PythonPVector(object):
         self._tail_offset = self._count - len(self._tail)
 
     def extend(self, obj):
-        # Mutates the new vector directly for efficiency but that's only an
-        # implementation detail, once it is returned it should be considered immutable
         l = obj.tolist() if isinstance(obj, PythonPVector) else list(obj)
         if l:
             new_vector = self.append(l[0])
@@ -398,8 +304,6 @@ class PythonPVector(object):
         ret.append(self._new_path(level - SHIFT, tail_node))
         return ret
 
-    def index(self, value, *args, **kwargs):
-        return self.tolist().index(value, *args, **kwargs)
 
     def count(self, value):
         return self.tolist().count(value)
@@ -415,46 +319,6 @@ class PythonPVector(object):
         return _EMPTY_PVECTOR.extend(l)
 
 class PVector(Generic[T_co],metaclass=ABCMeta):
-    """
-    Persistent vector implementation. Meant as a replacement for the cases where you would normally
-    use a Python list.
-
-    Do not instantiate directly, instead use the factory functions :py:func:`v` and :py:func:`pvector` to
-    create an instance.
-
-    Heavily influenced by the persistent vector available in Clojure. Initially this was more or
-    less just a port of the Java code for the Clojure vector. It has since been modified and to
-    some extent optimized for usage in Python.
-
-    The vector is organized as a trie, any mutating method will return a new vector that contains the changes. No
-    updates are done to the original vector. Structural sharing between vectors are applied where possible to save
-    space and to avoid making complete copies.
-
-    This structure corresponds most closely to the built in list type and is intended as a replacement. Where the
-    semantics are the same (more or less) the same function names have been used but for some cases it is not possible,
-    for example assignments.
-
-    The PVector implements the Sequence protocol and is Hashable.
-
-    Inserts are amortized O(1). Random access is log32(n) where n is the size of the vector.
-
-    The following are examples of some common operations on persistent vectors:
-
-    >>> p = v(1, 2, 3)
-    >>> p2 = p.append(4)
-    >>> p3 = p2.extend([5, 6, 7])
-    >>> p
-    pvector([1, 2, 3])
-    >>> p2
-    pvector([1, 2, 3, 4])
-    >>> p3
-    pvector([1, 2, 3, 4, 5, 6, 7])
-    >>> p3[5]
-    6
-    >>> p.set(1, 99)
-    pvector([1, 99, 3])
-    >>>
-    """
 
     @abstractmethod
     def __len__(self):
@@ -693,7 +557,6 @@ def python_pvector(iterable=()):
     return _EMPTY_PVECTOR.extend(iterable)
 
 try:
-    # Use the C extension as underlying trie implementation if it is available
     import os
     if os.environ.get('PYRSISTENT_NO_C_EXTENSION'):
         pvector = python_pvector

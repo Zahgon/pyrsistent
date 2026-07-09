@@ -7,27 +7,6 @@ T_co = TypeVar('T_co', covariant=True)
 
 
 class PSet(Generic[T_co]):
-    """
-    Persistent set implementation. Built on top of the persistent map. The set supports all operations
-    in the Set protocol and is Hashable.
-
-    Do not instantiate directly, instead use the factory functions :py:func:`s` or :py:func:`pset`
-    to create an instance.
-
-    Random access and insert is log32(n) where n is the size of the set.
-
-    Some examples:
-
-    >>> s = pset([1, 2, 3, 1])
-    >>> s2 = s.add(4)
-    >>> s3 = s2.remove(2)
-    >>> s
-    pset([1, 2, 3])
-    >>> s2
-    pset([1, 2, 3, 4])
-    >>> s3
-    pset([1, 3, 4])
-    """
     __slots__ = ('_map', '__weakref__')
 
     def __new__(cls, m):
@@ -57,7 +36,6 @@ class PSet(Generic[T_co]):
         return hash(self._map)
 
     def __reduce__(self):
-        # Pickling support
         return pset, (list(self),)
 
     @classmethod
@@ -75,18 +53,7 @@ class PSet(Generic[T_co]):
         return self.evolver().add(element).persistent()
 
     def update(self, iterable):
-        """
-        Return a new PSet with elements in iterable added
-
-        >>> s1 = s(1, 2)
-        >>> s1.update([3, 4, 4])
-        pset([1, 2, 3, 4])
-        """
-        e = self.evolver()
-        for element in iterable:
-            e.add(element)
-
-        return e.persistent()
+        pass
 
     def remove(self, element):
         """
@@ -137,8 +104,6 @@ class PSet(Generic[T_co]):
         def __len__(self):
             return len(self._pmap_evolver)
 
-    def copy(self):
-        return self
 
     def evolver(self):
         """
@@ -171,10 +136,6 @@ class PSet(Generic[T_co]):
         """
         return PSet._Evolver(self)
 
-    # All the operations and comparisons you would expect on a set.
-    #
-    # This is not very beautiful. If we avoid inheriting from PSet we can use the
-    # __slots__ concepts (which requires a new style class) and hopefully save some memory.
     __le__ = Set.__le__
     __lt__ = Set.__lt__
     __gt__ = Set.__gt__

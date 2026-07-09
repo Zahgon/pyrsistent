@@ -5,8 +5,6 @@ from pyrsistent._field_common import (
 from pyrsistent._transformations import transform
 
 
-def _is_pclass(bases):
-    return len(bases) == 1 and bases[0] == CheckedType
 
 
 class PClassMeta(type):
@@ -15,8 +13,6 @@ class PClassMeta(type):
         store_invariants(dct, bases, '_pclass_invariants', '__invariant__')
         dct['__slots__'] = ('_pclass_frozen',) + tuple(key for key in dct['_pclass_fields'])
 
-        # There must only be one __weakref__ entry in the inheritance hierarchy,
-        # lets put it on the top level class.
         if _is_pclass(bases):
             dct['__slots__'] += ('__weakref__',)
 
@@ -25,24 +21,9 @@ class PClassMeta(type):
 _MISSING_VALUE = object()
 
 
-def _check_and_set_attr(cls, field, name, value, result, invariant_errors):
-    check_type(cls, field, name, value)
-    is_ok, error_code = field.invariant(value)
-    if not is_ok:
-        invariant_errors.append(error_code)
-    else:
-        setattr(result, name, value)
 
 
 class PClass(CheckedType, metaclass=PClassMeta):
-    """
-    A PClass is a python class with a fixed set of specified fields. PClasses are declared as python classes inheriting
-    from PClass. It is defined the same way that PRecords are and behaves like a PRecord in all aspects except that it
-    is not a PMap and hence not a collection but rather a plain Python object.
-
-
-    More documentation and examples of PClass usage is available at https://github.com/tobgu/pyrsistent
-    """
     def __new__(cls, **kwargs):    # Support *args?
         result = super(PClass, cls).__new__(cls)
         factory_fields = kwargs.pop('_factory_fields', None)
@@ -80,36 +61,7 @@ class PClass(CheckedType, metaclass=PClassMeta):
         return result
 
     def set(self, *args, **kwargs):
-        """
-        Set a field in the instance. Returns a new instance with the updated value. The original instance remains
-        unmodified. Accepts key-value pairs or single string representing the field name and a value.
-
-        >>> from pyrsistent import PClass, field
-        >>> class AClass(PClass):
-        ...     x = field()
-        ...
-        >>> a = AClass(x=1)
-        >>> a2 = a.set(x=2)
-        >>> a3 = a.set('x', 3)
-        >>> a
-        AClass(x=1)
-        >>> a2
-        AClass(x=2)
-        >>> a3
-        AClass(x=3)
-        """
-        if args:
-            kwargs[args[0]] = args[1]
-
-        factory_fields = set(kwargs)
-
-        for key in self._pclass_fields:
-            if key not in kwargs:
-                value = getattr(self, key, _MISSING_VALUE)
-                if value is not _MISSING_VALUE:
-                    kwargs[key] = value
-
-        return self.__class__(_factory_fields=factory_fields, **kwargs)
+        pass
 
     @classmethod
     def create(cls, kwargs, _factory_fields=None, ignore_extra=False):
@@ -164,7 +116,6 @@ class PClass(CheckedType, metaclass=PClassMeta):
         return not self == other
 
     def __hash__(self):
-        # May want to optimize this by caching the hash somehow
         return hash(tuple((key, getattr(self, key, _MISSING_VALUE)) for key in self._pclass_fields))
 
     def __setattr__(self, key, value):
@@ -190,7 +141,6 @@ class PClass(CheckedType, metaclass=PClassMeta):
                                  ', '.join('{0}={1}'.format(k, repr(v)) for k, v in self._to_dict().items()))
 
     def __reduce__(self):
-        # Pickling support
         data = dict((key, getattr(self, key)) for key in self._pclass_fields if hasattr(self, key))
         return _restore_pickle, (self.__class__, data,)
 
@@ -222,13 +172,6 @@ class _PClassEvolver(object):
     def __getitem__(self, item):
         return self._pclass_evolver_data[item]
 
-    def set(self, key, value):
-        if self._pclass_evolver_data.get(key, _MISSING_VALUE) is not value:
-            self._pclass_evolver_data[key] = value
-            self._factory_fields.add(key)
-            self._pclass_evolver_data_is_dirty = True
-
-        return self
 
     def __setitem__(self, key, value):
         self.set(key, value)

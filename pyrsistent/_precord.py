@@ -19,17 +19,7 @@ class _PRecordMeta(type):
 
 
 class PRecord(PMap[str, Any], CheckedType, metaclass=_PRecordMeta):
-    """
-    A PRecord is a PMap with a fixed set of specified fields. Records are declared as python classes inheriting
-    from PRecord. Because it is a PMap it has full support for all Mapping methods such as iteration and element
-    access using subscript notation.
-
-    More documentation and examples of PRecord usage is available at https://github.com/tobgu/pyrsistent
-    """
     def __new__(cls, **kwargs):
-        # Hack total! If these two special attributes exist that means we can create
-        # ourselves. Otherwise we need to go through the Evolver to create the structures
-        # for us.
         if '_precord_size' in kwargs and '_precord_buckets' in kwargs:
             return super(PRecord, cls).__new__(cls, kwargs['_precord_size'], kwargs['_precord_buckets'])
 
@@ -48,17 +38,7 @@ class PRecord(PMap[str, Any], CheckedType, metaclass=_PRecordMeta):
         return e.persistent()
 
     def set(self, *args, **kwargs):
-        """
-        Set a field in the record. This set function differs slightly from that in the PMap
-        class. First of all it accepts key-value pairs. Second it accepts multiple key-value
-        pairs to perform one, atomic, update of multiple fields.
-        """
-        # The PRecord set() can accept kwargs since all fields that have been declared are
-        # valid python identifiers. Also allow multiple fields to be set in one operation.
-        if args:
-            return super(PRecord, self).set(args[0], args[1])
-
-        return self.update(kwargs)
+        pass
 
     def evolver(self):
         """
@@ -88,7 +68,6 @@ class PRecord(PMap[str, Any], CheckedType, metaclass=_PRecordMeta):
         return cls(_factory_fields=_factory_fields, _ignore_extra=ignore_extra, **kwargs)
 
     def __reduce__(self):
-        # Pickling support
         return _restore_pickle, (self.__class__, dict(self),)
 
     def serialize(self, format=None):
@@ -113,30 +92,6 @@ class _PRecordEvolver(PMap._Evolver):
     def __setitem__(self, key, original_value):
         self.set(key, original_value)
 
-    def set(self, key, original_value):
-        field = self._destination_cls._precord_fields.get(key)
-        if field:
-            if self._factory_fields is None or field in self._factory_fields:
-                try:
-                    if is_field_ignore_extra_complaint(CheckedType, field, self._ignore_extra):
-                        value = field.factory(original_value, ignore_extra=self._ignore_extra)
-                    else:
-                        value = field.factory(original_value)
-                except InvariantException as e:
-                    self._invariant_error_codes += e.invariant_errors
-                    self._missing_fields += e.missing_fields
-                    return self
-            else:
-                value = original_value
-
-            check_type(self._destination_cls, field, key, value)
-            is_ok, error_code = field.invariant(value)
-            if not is_ok:
-                self._invariant_error_codes.append(error_code)
-
-            return super(_PRecordEvolver, self).set(key, value)
-        else:
-            raise AttributeError("'{0}' is not among the specified fields for {1}".format(key, self._destination_cls.__name__))
 
     def persistent(self):
         cls = self._destination_cls
